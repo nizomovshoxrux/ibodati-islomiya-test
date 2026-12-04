@@ -1,0 +1,5 @@
+# Kontent generatori (content/export_app.py, content/build.py) uchun
+markdown-it-py==4.2.0
+mdit-py-plugins==0.7.0
+Pygments==2.21.0
+# PDF/skrinshot (content/build.py --pdf, shot.py) uchun ixtiyoriy: playwright

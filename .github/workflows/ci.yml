@@ -1,0 +1,222 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: '26'
+
+jobs:
+  content:
+    name: Kontent (manba ↔ JSON)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Kontent va mashq spetsifikatsiyalarini generatsiya qilish
+        run: |
+          python content/export_app.py
+          python app/specs2json.py
+      - name: Generatsiya qilingan fayllar commit qilinganmi
+        run: |
+          if ! git diff --exit-code --stat -- app/public app/src/runner/specs.json app/src/styles api/src/progress/catalog.json; then
+            echo "::error::Kontent o‘zgargan, lekin JSON’lar yangilanmagan. Lokal: python content/export_app.py && python app/specs2json.py — so‘ng commit qiling."
+            exit 1
+          fi
+
+  api:
+    name: API (typecheck, test, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: qollanma
+          POSTGRES_PASSWORD: qollanma
+          POSTGRES_DB: qollanma_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U qollanma -d qollanma_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    defaults:
+      run:
+        working-directory: api
+    env:
+      TEST_DATABASE_URL: postgres://qollanma:qollanma@localhost:5432/qollanma_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - name: Migratsiyalar sxemaga mos (yangi migratsiya kerak emas)
+        run: |
+          npx drizzle-kit generate
+          if [ -n "$(git status --porcelain -- drizzle)" ]; then
+            git status --porcelain -- drizzle
+            echo "::error::src/db/schema.ts o‘zgargan, migratsiya yo‘q: npm run db:generate va commit qiling"
+            exit 1
+          fi
+      - run: npm test
+      - run: npm run build
+      - name: Production bog‘liqliklarida yuqori xavfli zaifliklar yo‘q
+        run: npm audit --omit=dev --audit-level=high
+
+  web:
+    name: Veb (3 xil build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Backend’li versiya (nginx image ichiga)
+        run: npm run build:web
+      - name: Backend’siz versiya (GitHub Pages)
+        run: npm run build:pages
+      - name: Artifact versiyasi
+        run: npm run build
+
+  e2e:
+    name: E2E smoke (brauzer → API → PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: qollanma
+          POSTGRES_PASSWORD: qollanma
+          POSTGRES_DB: qollanma
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U qollanma -d qollanma"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://qollanma:qollanma@localhost:5432/qollanma
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            api/package-lock.json
+            app/package-lock.json
+            e2e/package-lock.json
+      - name: API — build, migratsiya, ishga tushirish (production rejimi)
+        working-directory: api
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm run db:migrate
+          NODE_ENV=production PORT=3000 COOKIE_SECURE=true TRUST_PROXY=loopback \
+          JWT_SECRET="$(openssl rand -hex 32)" LOG_LEVEL=warn \
+            nohup node dist/main.js > ../api.log 2>&1 &
+      - name: Veb — build va preview (/api → localhost:3000)
+        working-directory: app
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:web
+          nohup npm run preview:web > ../web.log 2>&1 &
+      - name: Playwright
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Servislar tayyor bo‘lishini kutish
+        run: |
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:3000/api/health/ready >/dev/null && curl -fsS http://localhost:4173/ >/dev/null && exit 0
+            sleep 1
+          done
+          echo "::error::API yoki veb ishga tushmadi"; cat api.log web.log; exit 1
+      - name: Smoke test
+        run: node e2e/smoke.cjs
+        env:
+          BASE_URL: http://localhost:4173/
+      - name: Loglar (xato bo‘lsa)
+        if: failure()
+        run: cat api.log web.log
+
+  images:
+    name: Docker image’lar → GHCR
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [content, api, web, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: api
+            context: api
+            file: api/Dockerfile
+          - name: web
+            context: .
+            file: deploy/web.Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/qollanma-${{ matrix.name }}
+          tags: |
+            type=sha,format=long
+            type=raw,value=latest
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          provenance: mode=max
+          sbom: true

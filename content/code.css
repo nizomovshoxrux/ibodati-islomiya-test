@@ -1,0 +1,30 @@
+/* ---------- code blocks ---------- */
+.code{margin:6px 0 20px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--code-bg)}
+.code-h{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 14px;background:var(--code-h);border-bottom:1px solid var(--line);font-size:12.5px;min-height:34px}
+.code-l{font-weight:700;color:var(--muted);letter-spacing:.01em;white-space:nowrap}
+.code-f{font-family:var(--mono);color:var(--ink);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.code-k{font-weight:700;font-size:12px;padding:0 8px;border-radius:999px;white-space:nowrap}
+.code-k.bad{color:var(--coral);background:var(--coral-bg);border:1px solid var(--coral-ln)}
+.code-k.good{color:var(--teal);background:var(--teal-bg);border:1px solid var(--teal-ln)}
+.code-bad{border-color:var(--coral-ln)}
+.code-good{border-color:var(--teal-ln)}
+.copy{margin-left:auto;font:600 12.5px var(--sans);color:var(--blue);background:transparent;border:1px solid var(--line);border-radius:6px;padding:3px 10px;cursor:pointer;min-height:26px}
+.copy:hover{background:var(--bg)}
+.copy.ok{color:var(--teal);border-color:var(--teal-ln)}
+.code pre{margin:0;padding:12px 16px;overflow-x:auto;font:13.5px/1.6 var(--mono);color:var(--ink);tab-size:2}
+.code pre code{background:none;padding:0;font-size:inherit;color:inherit;border-radius:0;overflow-wrap:normal}
+/* pygments tokens */
+.code .k,.code .kd,.code .kn,.code .kr,.code .kc,.code .kt,.code .ow,.code .kp{color:light-dark(#1d4ed8,#86afff)}
+.code .s,.code .s1,.code .s2,.code .sb,.code .sd,.code .se,.code .sh,.code .si,.code .sx,.code .sr,.code .ss,.code .sa,.code .dl{color:light-dark(#0f766e,#5fd6c4)}
+.code .c,.code .c1,.code .cm,.code .cp,.code .cs,.code .ch,.code .cpf{color:light-dark(#6b7789,#7f92ad);font-style:italic}
+.code .m,.code .mi,.code .mf,.code .mh,.code .mo,.code .mb,.code .il{color:light-dark(#a15c07,#f0ad55)}
+.code .nf,.code .fm,.code .nc,.code .nd{color:light-dark(#7c3aed,#c8a8ff)}
+.code .nb,.code .bp,.code .vc,.code .vg,.code .vi{color:light-dark(#0e7490,#67d3e8)}
+.code .nt{color:light-dark(#1d4ed8,#86afff)}
+.code .na{color:light-dark(#7c3aed,#c8a8ff)}
+.code .no,.code .nl{color:light-dark(#a15c07,#f0ad55)}
+.code .err{color:inherit;background:none}
+.code .gd{color:light-dark(#b42318,#ff8f8f);background:light-dark(#fff1f0,#3a1717);display:inline-block;width:100%}
+.code .gi{color:light-dark(#067647,#7ee2a8);background:light-dark(#ecfdf3,#0f2e1f);display:inline-block;width:100%}
+.code .gp{color:var(--muted);user-select:none}
+.code .go{color:var(--muted)}

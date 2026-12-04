@@ -1,0 +1,8 @@
+# HTTPS (Let’s Encrypt sertifikati avtomatik). Faqat "tls" profili bilan ishga tushadi:
+#   docker compose --profile tls up -d      (.env da DOMAIN=qollanma.example.uz)
+# DNS’da domen serverga qaragan va 80/443 portlar ochiq bo‘lishi kerak.
+# Caddy mijozdan kelgan X-Forwarded-For’ni ishonchsiz deb almashtiradi — API haqiqiy IP’ni ko‘radi.
+
+{$DOMAIN} {
+	reverse_proxy web:80
+}

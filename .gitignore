@@ -1,5 +1,27 @@
+# bog‘liqliklar va build natijalari
 node_modules/
 dist/
-dev-dist/
-*.local
+dist-web/
+dist-pages/
+coverage/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+
+# kontent generatorining katta natijalari (HTML/PDF, artifact sahifasi, skrinshotlar)
+/out/
+content/_preview.html
+
+# muhit va sirlar
+.env
+.env.*
+!.env.example
+!app/.env.standalone
+!app/.env.pages
+
+# muharrir va OS
 .DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log

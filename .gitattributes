@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.ttf binary
+*.woff2 binary
+*.png binary
+*.pdf binary
+# generatsiya qilingan fayllar — diff’larda yig‘ilgan holda
+app/public/content*.json linguist-generated=true -diff
+app/src/runner/specs.json linguist-generated=true
+app/src/runner/vendor/*.js linguist-generated=true
+api/src/progress/catalog.json linguist-generated=true
+api/drizzle/meta/*.json linguist-generated=true

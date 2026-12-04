@@ -1,0 +1,112 @@
+# Qo‘llanma — to‘liq tizim: PostgreSQL + API (NestJS) + veb (nginx) [+ Caddy HTTPS]
+#
+#   cp .env.example .env   # parollar va JWT_SECRET ni to‘ldiring
+#   docker compose up -d --build                 # http://localhost:8080
+#   docker compose --profile tls up -d --build   # serverda, DOMAIN bilan HTTPS
+#
+# CI tayyor image’lari bilan (GHCR): API_IMAGE va WEB_IMAGE ni .env da bering, keyin
+#   docker compose pull && docker compose up -d --no-build
+
+name: qollanma
+
+x-api: &api
+  image: ${API_IMAGE:-qollanma-api:local}
+  build: ./api
+  environment: &api-env
+    NODE_ENV: production
+    DATABASE_URL: postgres://${POSTGRES_USER:-qollanma}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD .env da berilishi shart}@db:5432/${POSTGRES_DB:-qollanma}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-qollanma}
+      POSTGRES_USER: ${POSTGRES_USER:-qollanma}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD .env da berilishi shart}
+    # PostgreSQL 18+ image’larida volume /var/lib/postgresql ga ulanadi (PGDATA — 18/docker)
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    shm_size: 128mb
+    networks: [backend]
+
+  # Bir martalik: sxema migratsiyalari (advisory lock bilan — parallel ishga tushsa ham xavfsiz)
+  migrate:
+    <<: *api
+    command: ["node", "dist/db/migrate.js"]
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [backend]
+
+  api:
+    <<: *api
+    restart: unless-stopped
+    init: true
+    environment:
+      <<: *api-env
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET .env da berilishi shart (kamida 32 belgi)}
+      ACCESS_TOKEN_TTL_MIN: ${ACCESS_TOKEN_TTL_MIN:-15}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-30}
+      COOKIE_SECURE: "true"
+      # nginx va Caddy Docker tarmog‘ida (xususiy IP’lar) — faqat ularning X-Forwarded-For’iga ishonamiz
+      TRUST_PROXY: ${TRUST_PROXY:-uniquelocal}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    networks: [backend, frontend]
+
+  web:
+    image: ${WEB_IMAGE:-qollanma-web:local}
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    # Standart holatda faqat shu kompyuterdan (127.0.0.1). Tashqi proxy/LB ortida: WEB_BIND=0.0.0.0
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:80"
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /run
+    networks: [frontend]
+
+  # HTTPS chekkasi (ixtiyoriy): docker compose --profile tls up -d
+  caddy:
+    image: caddy:2-alpine
+    profiles: [tls]
+    restart: unless-stopped
+    depends_on: [web]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [frontend]
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+
+networks:
+  # baza tashqi tarmoqqa chiqmaydi
+  backend:
+    internal: true
+  frontend:

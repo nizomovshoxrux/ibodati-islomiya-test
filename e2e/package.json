@@ -1,0 +1,11 @@
+{
+  "name": "qollanma-e2e",
+  "private": true,
+  "description": "Brauzer → veb → API → PostgreSQL smoke testi",
+  "scripts": {
+    "smoke": "node smoke.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

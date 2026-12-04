@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><title>rt</title></head><body><div id="c"></div>
+<script type="module">
+import { run } from './src/runner/host.js'
+import { SPECS, runCode, runPredict, runTestsMode } from './src/runner/exercise.js'
+const c = document.getElementById('c')
+window.__run = (o) => run({ container: c, ...o }).done
+window.__check = async (id, which) => {
+  const s = SPECS[id]
+  const code = which === 'solution' ? s.solution : s.starter
+  if (s.mode === 'predict') { const r = await runPredict(s, { container: c }); return { lines: r.lines, errs: r.events.filter(e => e.type === 'error').map(e => e.message) } }
+  if (s.mode === 'tests') { const r = await runTestsMode(s, code, { container: c }); return { ok: r.ok, total: r.total, correctOk: r.correctOk, fails: r.correct.failed.map(f => f.name + ': ' + f.error), errs: r.correct.errors.map(e => e.message), mutants: r.mutants.map(m => m.name + ':' + m.caught) } }
+  const r = runCode(s, code, { container: c }); const res = await r.done; r.dispose()
+  return { ok: res.ok, passed: res.passed, total: res.total, status: res.status, fails: res.tests.filter(t => !t.ok).map(t => t.name + ': ' + t.error), errs: res.events.filter(e => e.type === 'error').map(e => e.message), logs: res.events.filter(e => e.type === 'log' || e.type==='warn').slice(0, 4).map(e => e.parts.map(p => p.s).join(' ').slice(0, 160)) }
+}
+window.__ids = Object.keys(SPECS)
+</script></body></html>

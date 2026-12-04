@@ -1,0 +1,11 @@
+# Repo ildizidagi build konteksti faqat veb image uchun (deploy/web.Dockerfile):
+# kerakli narsalargina — app/ va deploy/
+*
+!app/
+!deploy/
+app/node_modules
+app/dist
+app/dist-web
+app/dist-pages
+app/.env*.local
+**/.DS_Store

@@ -1,49 +1,87 @@
-name: Deploy to GitHub Pages
+# To‘liq tizim → o‘z serveringiz (VPS) — SSH + Docker Compose.
+# CI main’da muvaffaqiyatli tugagach avtomatik (yoki qo‘lda) ishlaydi.
+#
+# Sozlash (Settings → Secrets and variables → Actions):
+#   Variables:  DEPLOY_HOST (server manzili), DEPLOY_USER, DEPLOY_PATH (masalan /opt/qollanma),
+#               PUBLIC_URL (https://qollanma.example.uz)
+#   Secrets:    DEPLOY_SSH_KEY (private kalit), DEPLOY_KNOWN_HOSTS (ssh-keyscan natijasi)
+# Serverda bir marta: Docker o‘rnatish, DEPLOY_PATH/.env (cp .env.example .env, sirlar, DOMAIN,
+#   COMPOSE_PROFILES=tls). Repo private bo‘lsa: docker login ghcr.io (read:packages token).
+# DEPLOY_HOST berilmagan bo‘lsa workflow hech narsa qilmaydi.
+name: Deploy
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-  workflow_dispatch:   # qo'lda ham ishga tushirish mumkin
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Qaysi commit image’lari (bo‘sh — tanlangan branch’ning oxirgisi)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
-# Bir vaqtda faqat bitta deploy
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: deploy-production
+  cancel-in-progress: false
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-
-      - name: Pages'ni sozlash (avtomatik yoqish)
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true
-
-      - run: npm ci
-      - run: npm run build
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-
   deploy:
-    needs: build
+    if: >-
+      vars.DEPLOY_HOST != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      name: production
+      url: ${{ vars.PUBLIC_URL }}
+    env:
+      SHA: ${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}
+      HOST: ${{ vars.DEPLOY_HOST }}
+      USER_AT_HOST: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
+      DIR: ${{ vars.DEPLOY_PATH || '/opt/qollanma' }}
+      OWNER: ${{ github.repository_owner }}
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.SHA }}
+
+      - name: SSH kaliti
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host target\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy\n  IdentitiesOnly yes\n' "$HOST" "${USER_AT_HOST%@*}" > ~/.ssh/config
+
+      - name: Compose fayllarini serverga nusxalash
+        run: |
+          ssh target "mkdir -p '$DIR/deploy'"
+          scp compose.yaml target:"$DIR/compose.yaml"
+          scp deploy/Caddyfile target:"$DIR/deploy/Caddyfile"
+
+      - name: Image’larni yangilash va qayta ishga tushirish
+        run: |
+          owner=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
+          ssh target "cd '$DIR' && \
+            export API_IMAGE=ghcr.io/$owner/qollanma-api:sha-$SHA WEB_IMAGE=ghcr.io/$owner/qollanma-web:sha-$SHA && \
+            docker compose pull --quiet && \
+            docker compose up -d --no-build --remove-orphans && \
+            docker image prune -f"
+
+      - name: Tekshirish
+        if: vars.PUBLIC_URL != ''
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS "${{ vars.PUBLIC_URL }}/api/health/ready" && exit 0
+            sleep 2
+          done
+          echo "::error::Health check o‘tmadi"; exit 1
